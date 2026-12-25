@@ -1,77 +1,72 @@
 // Stockage des plats.
-// - Mode « en ligne » : Supabase (si config.js ou les réglages du portail donnent l'adresse et la clé publique).
+// - Mode « en ligne » : le programme Cloudflare (config.js → API).
 // - Mode « essai » : sur ce téléphone (IndexedDB).
-import { SUPABASE } from './config.js';
-
-const LS = 'menu3d_supa';
-function supaConf() {
-  // Le lien du menu (QR code) porte l'adresse et la clé publique après le # (jamais envoyé aux serveurs).
-  const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get('s') && h.get('k')) return { url: 'https://' + h.get('s') + '.supabase.co', key: h.get('k') };
-  const o = JSON.parse(localStorage.getItem(LS) || '{}');
-  return { url: (o.url || SUPABASE.url || '').replace(/\/+$/, ''), key: o.key || SUPABASE.key || '', fromConfig: !o.url && !!SUPABASE.url };
-}
-export function setSupaConf(url, key) { localStorage.setItem(LS, JSON.stringify({ url: url.trim(), key: key.trim() })); }
-export function getSupaConf() { return supaConf(); }
+import { API } from './config.js';
+export const apiBase = (localStorage.getItem('menu3d_api') || API || '').replace(/\/+$/, '');
+export function setApi(u) { localStorage.setItem('menu3d_api', (u || '').trim()); }
+const SES = 'menu3d_session';
+export const session = { get: () => localStorage.getItem(SES) || '', set: t => localStorage.setItem(SES, t), clear: () => localStorage.removeItem(SES) };
 
 /* ---------------- local (IndexedDB) ---------------- */
 const DB = 'menu3d', ST = 'plats';
 function idb() { return new Promise((res, rej) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 async function tx(mode, fn) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction(ST, mode); const req = fn(t.objectStore(ST)); t.oncomplete = () => res(req && 'result' in req ? req.result : undefined); t.onerror = () => rej(t.error); }); }
+const cfgL = () => JSON.parse(localStorage.getItem('menu3d_cfg') || '{}');
 const withUrls = d => d && ({ ...d, glbUrl: d.glb ? URL.createObjectURL(d.glb) : null, photoUrl: d.photo ? URL.createObjectURL(d.photo) : null });
 const local = {
   mode: 'local',
-  async user() { return null; }, async restaurant() { return { id: 'local', nom: JSON.parse(localStorage.getItem('menu3d_cfg') || '{}').nom || 'Mon restaurant' }; },
-  async getToken() { return JSON.parse(localStorage.getItem('menu3d_cfg') || '{}').tok || ''; },
-  async setToken(t) { const c = JSON.parse(localStorage.getItem('menu3d_cfg') || '{}'); c.tok = t; localStorage.setItem('menu3d_cfg', JSON.stringify(c)); },
-  async saveRestaurant(r) { const c = JSON.parse(localStorage.getItem('menu3d_cfg') || '{}'); c.nom = r.nom; localStorage.setItem('menu3d_cfg', JSON.stringify(c)); },
-  async save(plat, glb, photo) { await tx('readwrite', s => s.put({ ...plat, id: plat.id || 'p' + Date.now(), glb, photo })); },
+  async moi() { return { restaurant: { id: 'local', nom: cfgL().nom || 'Mon restaurant' }, jeton_hf: !!cfgL().tok }; },
+  async saveRestaurant(r) { const c = cfgL(); c.nom = r.nom; localStorage.setItem('menu3d_cfg', JSON.stringify(c)); },
+  hfToken() { return cfgL().tok || ''; },
+  setHfToken(t) { const c = cfgL(); c.tok = t; localStorage.setItem('menu3d_cfg', JSON.stringify(c)); },
+  async save(plat, glb, photo) { plat.id = 'p' + Date.now(); await tx('readwrite', s => s.put({ ...plat, glb, photo })); },
   async update(plat) { const cur = await tx('readonly', s => s.get(plat.id)); await tx('readwrite', s => s.put({ ...cur, ...plat })); },
   async list() { const all = await tx('readonly', s => s.getAll()); return (all || []).sort((a, b) => (b.cree || '').localeCompare(a.cree || '')).map(withUrls); },
-  async menu() { return (await this.list()).filter(d => d.statut === 'pret'); },
+  async menu() { const l = (await this.list()).filter(d => d.statut === 'pret'); l.resto = { nom: cfgL().nom }; return l; },
   async vue() {},
 };
 
-/* ---------------- en ligne (Supabase) ---------------- */
-let sb = null, resto = null;
-async function client() {
-  if (sb) return sb;
-  const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
-  const c = supaConf(); sb = createClient(c.url, c.key, { auth: { persistSession: true, autoRefreshToken: true } });
-  return sb;
+/* ---------------- en ligne (Cloudflare) ---------------- */
+async function api(path, opt = {}) {
+  const h = { ...(opt.headers || {}) }; const t = session.get(); if (t) h.Authorization = 'Bearer ' + t;
+  if (opt.json !== undefined) { h['Content-Type'] = 'application/json'; opt.body = JSON.stringify(opt.json); }
+  const r = await fetch(apiBase + path, { ...opt, headers: h });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && t && !path.startsWith('/api/connexion')) session.clear();
+  if (!r.ok) { const e = new Error(d.error || ('Erreur ' + r.status)); e.status = r.status; throw e; }
+  return d;
 }
-const pub = path => path ? `${supaConf().url}/storage/v1/object/public/plats/${path}` : null;
-const mapRow = d => ({ ...d, glbUrl: pub(d.glb_path), photoUrl: pub(d.photo_path) });
+const fileUrl = k => apiBase + '/f/' + k;
 const cloud = {
   mode: 'cloud',
-  async user() { const s = await client(); const { data } = await s.auth.getUser(); return data.user || null; },
-  async signIn(email, password) { const s = await client(); const { error } = await s.auth.signInWithPassword({ email, password }); if (error) throw new Error(error.message); },
-  async signUp(email, password) { const s = await client(); const { data, error } = await s.auth.signUp({ email, password }); if (error) throw new Error(error.message); return !!data.session; },
-  async signOut() { const s = await client(); await s.auth.signOut(); resto = null; },
-  async restaurant() {
-    if (resto) return resto; const s = await client(); const u = await this.user(); if (!u) return null;
-    let { data, error } = await s.from('restaurants').select('*').eq('owner', u.id).limit(1);
-    if (error) throw new Error(error.message);
-    if (!data.length) { const r = await s.from('restaurants').insert({ nom: 'Mon restaurant' }).select().single(); if (r.error) throw new Error(r.error.message); data = [r.data]; }
-    return (resto = data[0]);
-  },
-  async saveRestaurant(r) { const s = await client(); const me = await this.restaurant(); const { error } = await s.from('restaurants').update({ nom: r.nom, whatsapp: r.whatsapp ?? me.whatsapp, tables: r.tables ?? me.tables }).eq('id', me.id); if (error) throw new Error(error.message); Object.assign(me, r); },
-  async getToken() { const s = await client(); const me = await this.restaurant(); if (!me) return ''; const { data } = await s.from('secrets').select('hf_token').eq('restaurant_id', me.id).maybeSingle(); return data?.hf_token || ''; },
-  async setToken(t) { const s = await client(); const me = await this.restaurant(); const { error } = await s.from('secrets').upsert({ restaurant_id: me.id, hf_token: t }); if (error) throw new Error(error.message); },
+  async signIn(email, motdepasse) { session.set((await api('/api/connexion', { method: 'POST', json: { email, motdepasse } })).session); },
+  async signUp(email, motdepasse, nom, invitation) { session.set((await api('/api/inscription', { method: 'POST', json: { email, motdepasse, nom, invitation } })).session); },
+  signOut() { session.clear(); },
+  async moi() { if (!session.get()) return null; try { return await api('/api/moi'); } catch (e) { if (e.status === 401) return null; throw e; } },
+  async saveRestaurant(r) { await api('/api/moi', { method: 'PATCH', json: r }); },
+  async invitation() { return (await api('/api/invitations', { method: 'POST' })).code; },
+  hfToken() { return ''; }, setHfToken() {},
   async save(plat, glb, photo) {
-    const s = await client(); const me = await this.restaurant(); const id = crypto.randomUUID();
-    const g = `${me.id}/${id}.glb`, p = `${me.id}/${id}.jpg`;
-    let r = await s.storage.from('plats').upload(g, glb, { contentType: 'model/gltf-binary', upsert: true }); if (r.error) throw new Error('Enregistrement du fichier 3D : ' + r.error.message);
-    r = await s.storage.from('plats').upload(p, photo, { contentType: 'image/jpeg', upsert: true }); if (r.error) throw new Error('Enregistrement de la photo : ' + r.error.message);
-    const row = { id, restaurant_id: me.id, nom: plat.nom, prix: plat.prix, categorie: plat.categorie, taille: plat.taille, description: plat.description, statut: plat.statut, glb_path: g, photo_path: p };
-    const ins = await s.from('plats').insert(row); if (ins.error) throw new Error(ins.error.message);
-    plat.id = id;
+    const fd = new FormData(); fd.append('meta', JSON.stringify(plat)); fd.append('glb', glb, 'plat.glb'); if (photo) fd.append('photo', photo, 'photo.jpg');
+    plat.id = (await api('/api/plats', { method: 'POST', body: fd })).id;
   },
-  async update(plat) { const s = await client(); const { error } = await s.from('plats').update({ statut: plat.statut }).eq('id', plat.id); if (error) throw new Error(error.message); },
-  async list() { const s = await client(); const me = await this.restaurant(); const { data, error } = await s.from('plats').select('*').eq('restaurant_id', me.id).order('cree', { ascending: false }); if (error) throw new Error(error.message); return data.map(mapRow); },
-  async menu(rid) { const s = await client(); const [{ data: r }, { data, error }] = await Promise.all([s.from('restaurants').select('nom,whatsapp').eq('id', rid).maybeSingle(), s.from('plats').select('*').eq('restaurant_id', rid).eq('statut', 'pret').order('categorie')]); if (error) throw new Error(error.message); return Object.assign(data.map(mapRow), { resto: r }); },
-  async vue(id) { try { const s = await client(); await s.rpc('vue_plat', { p: id }); } catch {} },
+  async update(plat) { await api('/api/plats/' + plat.id, { method: 'PATCH', json: { statut: plat.statut } }); },
+  async remove(id) { await api('/api/plats/' + id, { method: 'DELETE' }); },
+  async list() { const rid = (await this.moi())?.restaurant?.id; return (await api('/api/plats')).plats.map(d => ({ ...d, glbUrl: fileUrl(`${rid}/${d.id}.glb`), photoUrl: fileUrl(`${rid}/${d.id}.jpg`) })); },
+  async menu(rid) { const d = await api('/api/menu/' + encodeURIComponent(rid)); const l = d.plats.map(p => ({ ...p, glbUrl: fileUrl(`${rid}/${p.id}.glb`), photoUrl: fileUrl(`${rid}/${p.id}.jpg`) })); l.resto = d.restaurant; return l; },
+  async vue(id) { try { await fetch(apiBase + '/api/vue/' + id, { method: 'POST' }); } catch {} },
 };
 
-const c = supaConf();
-export const store = c.url && c.key ? cloud : local;
+export const store = apiBase ? cloud : local;
+
+// Adresses du service 3D : par le programme Cloudflare (jeton caché) ou en direct.
+const SPACE = 'https://trellis-community-trellis.hf.space';
+export const hf = apiBase ? {
+  config: apiBase + '/api/hf/config', upload: apiBase + '/api/hf/upload', join: apiBase + '/api/hf/join',
+  data: s => apiBase + '/api/hf/data?session_hash=' + s, file: p => apiBase + '/api/hf/file?p=' + encodeURIComponent(p),
+  headers: (x = {}) => ({ ...x, Authorization: 'Bearer ' + session.get() }),
+} : {
+  config: SPACE + '/config', upload: SPACE + '/gradio_api/upload', join: SPACE + '/gradio_api/queue/join',
+  data: s => SPACE + '/gradio_api/queue/data?session_hash=' + s, file: p => SPACE + '/gradio_api/file=' + p,
+  headers: (x = {}) => { const t = local.hfToken(); return t ? { ...x, Authorization: 'Bearer ' + t } : x; },
+};

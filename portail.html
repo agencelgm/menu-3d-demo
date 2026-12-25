@@ -51,7 +51,15 @@ model-viewer{width:100%;height:340px;border-radius:14px;background:radial-gradie
   <h2>Connexion du restaurant</h2>
   <label>E-mail<input id="lmail" type="email" autocomplete="username"></label>
   <label>Mot de passe<input id="lpass" type="password" autocomplete="current-password"></label>
-  <div class="row"><button class="pri" id="lin">Se connecter</button><button class="sec" id="lup">Créer mon compte</button></div>
+  <button class="pri" id="lin">Se connecter</button>
+  <details><summary class="soft">Nouveau restaurant ? Créer un compte</summary>
+    <div style="display:grid;gap:10px;margin-top:10px">
+      <label>Nom du restaurant<input id="lnom" placeholder="Ex. Chez Awa"></label>
+      <label>Code d'invitation (donné par LGM)<input id="linv" autocomplete="off"></label>
+      <p class="soft">Utilisez l'e-mail et le mot de passe ci-dessus (8 caractères au moins).</p>
+      <button class="sec" id="lup">Créer mon compte</button>
+    </div>
+  </details>
   <div class="err" id="lerr" hidden></div>
 </section>
 
@@ -111,21 +119,18 @@ model-viewer{width:100%;height:340px;border-radius:14px;background:radial-gradie
   <h2>Réglages</h2>
   <p class="soft" id="mode"></p>
   <label>Nom du restaurant<input id="rnom" placeholder="Ex. Chez Awa"></label>
-  <label>Jeton Hugging Face<input id="tok" type="password" autocomplete="off" placeholder="hf_…"></label>
-  <p class="soft" id="tokstate">Sans jeton, ce téléphone utilise le petit quota gratuit public (environ 1 plat par jour).</p>
+  <div id="tokbox"><label>Jeton Hugging Face (facultatif)<input id="tok" type="password" autocomplete="off" placeholder="hf_…"></label></div>
+  <p class="soft" id="tokstate"></p>
   <button class="sec" id="savecfg">Enregistrer les réglages</button>
-  <div id="liens" hidden>
-    <p class="soft">Lien du menu pour les clients (à mettre dans le QR code des tables) :</p>
+  <div id="liens" hidden style="display:grid;gap:8px">
+    <p class="soft">Lien du menu pour les clients, à mettre dans le QR code des tables :</p>
     <p><a id="menulink" target="_blank"></a></p>
-    <div class="qr" id="qr" style="background:#fff;padding:10px;border-radius:12px;width:fit-content"></div>
+    <div id="qr" style="background:#fff;padding:10px;border-radius:12px;width:fit-content"></div>
   </div>
-  <details><summary class="soft">Connexion à la base en ligne (Supabase)</summary>
-    <div style="display:grid;gap:10px;margin-top:10px">
-      <label>Adresse du projet<input id="surl" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
-      <label>Clé publique (anon)<input id="skey" type="password" autocomplete="off" placeholder="eyJ… ou sb_publishable_…"></label>
-      <button class="sec" id="savesupa">Brancher la base</button>
-    </div>
-  </details>
+  <div id="adminbox" hidden style="display:grid;gap:8px">
+    <button class="sec" id="mkinv">Créer un code d'invitation pour un restaurant</button>
+    <p class="soft" id="invout"></p>
+  </div>
   <button class="sec" id="logout" hidden>Se déconnecter</button>
 </section>
 
@@ -137,40 +142,42 @@ model-viewer{width:100%;height:340px;border-radius:14px;background:radial-gradie
 <script type="module">
 import { WebIO } from 'https://esm.sh/@gltf-transform/core@4';
 import { ALL_EXTENSIONS } from 'https://esm.sh/@gltf-transform/extensions@4';
-import { store, setSupaConf, getSupaConf } from './store.js';
+import { store, hf } from './store.js';
 
-const SPACE = 'https://trellis-community-trellis.hf.space';
-const API = SPACE + '/gradio_api';
 const CAT_CM = { 'Entrées': 20, 'Plats': 26, 'Desserts': 16, 'Boissons': 8 };
 const $ = id => document.getElementById(id);
 let photos = []; // {blob, url}
 let result = null;
 
 /* ---------- connexion et réglages ---------- */
-const cfg = { tok: '' };
 const cloud = store.mode === 'cloud';
-$('mode').textContent = cloud ? 'Base en ligne branchée : les plats sont enregistrés pour tous les téléphones.' : 'Mode essai : les plats restent sur ce téléphone.';
-$('foot').textContent = cloud ? '' : 'Pour enregistrer les plats en ligne, branchez la base Supabase dans les réglages.';
-const sc = getSupaConf(); $('surl').value = sc.url || '';
-$('savesupa').onclick = () => { setSupaConf($('surl').value, $('skey').value); location.reload(); };
+$('mode').textContent = cloud ? 'En ligne : les plats sont enregistrés pour tous les téléphones.' : 'Mode essai : les plats restent sur ce téléphone.';
+$('foot').textContent = cloud ? '' : 'Mode essai. Pour enregistrer les plats en ligne, il faut brancher le programme Cloudflare (fichier config.js).';
+$('tokbox').hidden = cloud;
 async function boot() {
-  if (cloud && !(await store.user())) { $('login').hidden = false; $('form').hidden = true; return false; }
+  const me = await store.moi();
+  if (cloud && !me) { $('login').hidden = false; $('form').hidden = true; return; }
   $('login').hidden = true; $('form').hidden = false; $('logout').hidden = !cloud;
-  const r = await store.restaurant(); $('rnom').value = r?.nom || '';
-  cfg.tok = await store.getToken();
-  $('tokstate').textContent = cfg.tok ? 'Jeton enregistré. Ce portail utilise le quota de ce compte Hugging Face.' : 'Sans jeton, ce téléphone utilise le petit quota gratuit public (environ 1 plat par jour).';
-  if (cloud && r) { const c = getSupaConf(); const ref = (c.url.match(/^https:\/\/([a-z0-9]+)\.supabase\.co$/) || [])[1]; const url = new URL('menu.html?r=' + r.id, location.href).href + (ref && !c.fromConfig ? '#s=' + ref + '&k=' + encodeURIComponent(c.key) : ''); $('menulink').href = url; $('menulink').textContent = url.split('#')[0]; $('qr').innerHTML = ''; try { new QRCode($('qr'), { text: url, width: 150, height: 150 }); } catch {} $('liens').hidden = false; }
-  drawList(); return true;
+  const r = me.restaurant; $('rnom').value = r.nom || '';
+  $('tokstate').textContent = me.jeton_hf ? 'Jeton Hugging Face branché : les créations utilisent le quota de ce compte.' : (cloud ? 'Aucun jeton Hugging Face sur le serveur : petit quota gratuit public (environ 1 plat par jour).' : 'Sans jeton, ce téléphone utilise le petit quota gratuit public (environ 1 plat par jour).');
+  if (cloud) {
+    const url = new URL('menu.html?r=' + encodeURIComponent(r.id), location.href).href;
+    $('menulink').href = url; $('menulink').textContent = url; $('qr').innerHTML = '';
+    try { new QRCode($('qr'), { text: url, width: 150, height: 150 }); } catch {}
+    $('liens').hidden = false; $('adminbox').hidden = !r.admin;
+  }
+  drawList();
 }
-async function auth(fn) { $('lerr').hidden = true; try { const ok = await fn(); if (ok === false) { $('lerr').textContent = 'Compte créé. Ouvrez l\'e-mail de confirmation, puis revenez vous connecter.'; $('lerr').hidden = false; return; } await boot(); } catch (e) { $('lerr').textContent = e.message; $('lerr').hidden = false; } }
+async function auth(fn) { $('lerr').hidden = true; try { await fn(); await boot(); } catch (e) { $('lerr').textContent = e.message; $('lerr').hidden = false; } }
 $('lin').onclick = () => auth(() => store.signIn($('lmail').value.trim(), $('lpass').value));
-$('lup').onclick = () => auth(() => store.signUp($('lmail').value.trim(), $('lpass').value));
-$('logout').onclick = async () => { await store.signOut(); location.reload(); };
+$('lup').onclick = () => auth(() => store.signUp($('lmail').value.trim(), $('lpass').value, $('lnom').value.trim(), $('linv').value.trim()));
+$('logout').onclick = () => { store.signOut(); location.reload(); };
+$('mkinv').onclick = async () => { try { $('invout').textContent = 'Code à donner au restaurant : ' + await store.invitation() + ' (une seule utilisation).'; } catch (e) { $('invout').textContent = e.message; } };
 $('savecfg').onclick = async () => {
   try {
     await store.saveRestaurant({ nom: $('rnom').value.trim() || 'Mon restaurant' });
-    const t = $('tok').value.trim(); if (t) { await store.setToken(t); cfg.tok = t; $('tok').value = ''; }
-    $('savecfg').textContent = 'Réglages enregistrés'; setTimeout(() => $('savecfg').textContent = 'Enregistrer les réglages', 1500); await boot();
+    const t = $('tok').value.trim(); if (t) { store.setHfToken(t); $('tok').value = ''; }
+    $('savecfg').textContent = 'Réglages enregistrés'; setTimeout(() => $('savecfg').textContent = 'Enregistrer les réglages', 1500); boot();
   } catch (e) { $('savecfg').textContent = 'Erreur : ' + e.message; }
 };
 
@@ -204,24 +211,25 @@ function resetSteps() { document.querySelectorAll('#steps li').forEach(li => li.
 function fail(msg) { $('werr').textContent = msg; $('werr').hidden = false; $('wact').hidden = false; $('valider').hidden = true; document.querySelectorAll('#steps li.on').forEach(li => li.className = 'ko'); }
 
 /* ---------- appel TRELLIS (Gradio) ---------- */
-function headers(extra = {}) { const h = { ...extra }; if (cfg.tok) h.Authorization = 'Bearer ' + cfg.tok; return h; }
 let fnIndex = null;
 async function loadConfig() {
   if (fnIndex) return;
-  const r = await fetch(SPACE + '/config', { headers: headers() }); const c = await r.json();
+  const r = await fetch(hf.config, { headers: hf.headers() }); if (!r.ok) throw new Error('Le service 3D ne répond pas (' + r.status + ')');
+  const c = await r.json();
   fnIndex = {}; c.dependencies.forEach((d, i) => { if (d.api_name) fnIndex['/' + String(d.api_name).replace(/^\//, '')] = d.id ?? i; });
 }
 async function upload(blobs) {
   const fd = new FormData(); blobs.forEach((b, i) => fd.append('files', b, `photo${i + 1}.jpg`));
-  const r = await fetch(API + '/upload', { method: 'POST', body: fd, headers: headers() });
+  const r = await fetch(hf.upload, { method: 'POST', body: fd, headers: hf.headers() });
   if (!r.ok) throw new Error('Envoi des photos refusé (' + r.status + ')');
   return await r.json();
 }
-const fileData = p => ({ path: p, url: API + '/file=' + p, orig_name: p.split('/').pop(), meta: { _type: 'gradio.FileData' } });
+const fileData = p => ({ path: p, url: hf.file(p), orig_name: p.split('/').pop(), meta: { _type: 'gradio.FileData' } });
 async function call(session, api, data) {
-  const r = await fetch(API + '/queue/join', { method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify({ data, fn_index: (() => { if (fnIndex[api] === undefined) throw new Error('Fonction introuvable : ' + api); return fnIndex[api]; })(), session_hash: session, event_data: null, trigger_id: null }) });
+  if (fnIndex[api] === undefined) throw new Error('Fonction introuvable : ' + api);
+  const r = await fetch(hf.join, { method: 'POST', headers: hf.headers({ 'Content-Type': 'application/json' }), body: JSON.stringify({ data, fn_index: fnIndex[api], session_hash: session, event_data: null, trigger_id: null }) });
   if (!r.ok) throw new Error('Le service 3D ne répond pas (' + r.status + ')');
-  const s = await fetch(API + '/queue/data?session_hash=' + session, { headers: headers() });
+  const s = await fetch(hf.data(session), { headers: hf.headers() });
   const rd = s.body.getReader(); const dec = new TextDecoder(); let buf = '';
   while (true) {
     const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true });
@@ -239,14 +247,14 @@ async function call(session, api, data) {
   throw new Error('La connexion au service 3D a été coupée.');
 }
 function explain(e) {
-  if (/quota/i.test(e)) { const t = (e.match(/Try again in ([0-9:]+)/) || [])[1]; return 'Le quota gratuit du jour est épuisé' + (t ? ` (réessayer dans ${t})` : '') + '. Ajoutez un jeton Hugging Face dans les réglages ou réessayez plus tard.'; }
+  if (/quota/i.test(e)) { const t = (e.match(/Try again in ([0-9:]+)/) || [])[1]; return 'Le quota gratuit du jour est épuisé' + (t ? ` (réessayer dans ${t})` : '') + '. ' + (cloud ? 'Il faut un jeton Hugging Face sur le serveur, ou réessayer plus tard.' : 'Ajoutez un jeton Hugging Face dans les réglages ou réessayez plus tard.'); }
   if (/GPU duration/i.test(e)) return 'Le service gratuit refuse une création aussi longue. Essayez avec moins de photos.';
   return 'Le service 3D a renvoyé une erreur : ' + e;
 }
 
 /* ---------- finition du fichier (dans le navigateur) ---------- */
 async function finish(glbUrl, targetCm) {
-  const r = await fetch(glbUrl, { headers: headers() }); if (!r.ok) throw new Error('Impossible de récupérer le fichier 3D (' + r.status + ')');
+  const r = await fetch(glbUrl, { headers: hf.headers() }); if (!r.ok) throw new Error('Impossible de récupérer le fichier 3D (' + r.status + ')');
   const io = new WebIO().registerExtensions(ALL_EXTENSIONS);
   const doc = await io.readBinary(new Uint8Array(await r.arrayBuffer()));
   // textures : 1024 px max, en JPEG
@@ -296,11 +304,11 @@ $('go').onclick = async () => {
     step('gen', 'on');
     const seed = Math.floor(Math.random() * 2147483647);
     const out = await call(session, '/generate_and_extract_glb', [single, gallery, paths.length > 1, seed, 7.5, 12, 3, 12, 'stochastic', 0.95, 1024]);
-    const glb = out[2] || out[1]; const glbUrl = glb.url || (API + '/file=' + glb.path);
+    const glb = out[2] || out[1]; const glbUrl = hf.file(glb.path);
     step('gen', 'ok');
     step('fin', 'on'); const blob = await finish(glbUrl, cm); step('fin', 'ok');
     step('save', 'on');
-    result = { id: store.mode === 'local' ? 'p' + Date.now() : undefined, nom: $('nom').value.trim(), prix: $('prix').value.trim(), categorie: cat, taille: cm, description: $('desc').value.trim(), statut: 'a_valider', cree: new Date().toISOString() };
+    result = { nom: $('nom').value.trim(), prix: $('prix').value.trim(), categorie: cat, taille: cm, description: $('desc').value.trim(), statut: 'a_valider', cree: new Date().toISOString() };
     await store.save(result, blob, photos[0].blob);
     step('save', 'ok');
     const url = URL.createObjectURL(blob);
@@ -324,7 +332,7 @@ async function drawList() {
     $('list').append(el);
   }
 }
-boot();
+boot().catch(e => { $('foot').textContent = 'Erreur : ' + e.message; });
 </script>
 </body>
 </html>

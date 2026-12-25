@@ -1,0 +1,8 @@
+name = "menu3d"
+main = "worker.js"
+compatibility_date = "2025-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "menu3d"
+database_id = "local-test"

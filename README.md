@@ -6,6 +6,5 @@ Démonstration LGM : un plat (modèle d'essai libre de droits, Khronos Avocado, 
 
 - `portail.html` : le restaurant prend 4 à 6 photos au téléphone ; la page les envoie à TRELLIS (Hugging Face), allège le fichier 3D, le met à la bonne taille et l'enregistre.
 - `menu.html?r=<id du restaurant>` : le menu des clients (lien à mettre dans le QR code des tables).
-- `store.js` : enregistrement sur Supabase si branché, sinon sur le téléphone.
-- `supabase.sql` : à coller une fois dans Supabase → SQL Editor → Run.
-- `config.js` : adresse et clé publique Supabase (clé faite pour être publique ; la sécurité vient des règles RLS).
+- `store.js` : enregistrement en ligne par le programme Cloudflare si `config.js` donne son adresse, sinon sur le téléphone.
+- `cloudflare/worker.js` : le programme Cloudflare (comptes, plats, fichiers, relais vers TRELLIS avec le jeton caché). Voir `cloudflare/README.md`.
