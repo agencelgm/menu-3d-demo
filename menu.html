@@ -40,11 +40,15 @@ p{margin:0}.soft{color:var(--soft);font-size:14px}
 <script type="module">
 import { store } from './store.js';
 const $=id=>document.getElementById(id);
-const cfg=JSON.parse(localStorage.getItem('menu3d_cfg')||'{}'); if(cfg.nom){$('rnom').textContent=cfg.nom;document.title=cfg.nom+' : menu en 3D'}
+const rid=new URLSearchParams(location.search).get('r');
 const mobile=/iPhone|iPad|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
 const help='Glissez le doigt pour tourner le plat. Touchez « Voir sur ma table », visez la table : le plat se pose à sa taille réelle.';
-const all=(await store.list()).filter(d=>d.statut==='pret');
+let all=[];
+try{ all=await store.menu(rid); }catch(e){ $('vide').textContent='Le menu ne se charge pas : '+e.message; }
+const nom=all.resto?.nom||(store.mode==='local'?JSON.parse(localStorage.getItem('menu3d_cfg')||'{}').nom:'');
+if(nom){$('rnom').textContent=nom;document.title=nom+' : menu en 3D'}
 $('vide').hidden=all.length>0;
+if(store.mode==='cloud') document.querySelector('main > p.soft:last-of-type').hidden=true;
 const cats=['Tout',...new Set(all.map(d=>d.categorie))]; let cur='Tout';
 function draw(){
   $('chips').innerHTML='';
@@ -52,11 +56,13 @@ function draw(){
   $('plats').innerHTML='';
   for(const d of all.filter(d=>cur==='Tout'||d.categorie===cur)){
     const card=document.createElement('div'); card.className='card';
-    card.innerHTML=`<div style="position:relative"><model-viewer camera-controls auto-rotate rotation-per-second="20deg" shadow-intensity="1" exposure="1.05" ar ar-modes="webxr scene-viewer quick-look" ar-scale="fixed" ar-placement="floor" min-camera-orbit="auto 0deg auto" max-camera-orbit="auto 180deg auto" touch-action="pan-y"><button slot="ar-button" class="ar">Voir sur ma table</button></model-viewer></div><div class="info"><div class="row"><h2></h2><span class="price"></span></div><p class="d"></p><p class="soft"></p></div>`;
-    const mv=card.querySelector('model-viewer'); mv.src=URL.createObjectURL(d.glb); mv.alt=d.nom+' en 3D';
+    card.innerHTML=`<div style="position:relative"><model-viewer loading="lazy" camera-controls auto-rotate rotation-per-second="20deg" shadow-intensity="1" exposure="1.05" ar ar-modes="webxr scene-viewer quick-look" ar-scale="fixed" ar-placement="floor" min-camera-orbit="auto 0deg auto" max-camera-orbit="auto 180deg auto" touch-action="pan-y"><button slot="ar-button" class="ar">Voir sur ma table</button></model-viewer></div><div class="info"><div class="row"><h2></h2><span class="price"></span></div><p class="d"></p><p class="soft"></p></div>`;
+    const mv=card.querySelector('model-viewer'); mv.src=d.glbUrl; mv.alt=d.nom+' en 3D'; if(d.photoUrl) mv.poster=d.photoUrl;
     card.querySelector('h2').textContent=d.nom; card.querySelector('.price').textContent=d.prix?d.prix+' FCFA':'';
     card.querySelector('.d').textContent=d.description||''; card.querySelector('.soft').textContent=help;
     mv.addEventListener('load',()=>{if(mobile&&!mv.canActivateAR)$('noar').hidden=false});
+    let counted=false; mv.addEventListener('ar-status',e=>{if(e.detail.status==='session-started'&&!counted){counted=true;store.vue(d.id)}});
+    mv.addEventListener('camera-change',e=>{if(e.detail.source==='user-interaction'&&!counted){counted=true;store.vue(d.id)}});
     $('plats').append(card);
   }
 }

@@ -47,6 +47,14 @@ model-viewer{width:100%;height:340px;border-radius:14px;background:radial-gradie
 <header><h1>Portail du restaurant</h1><a href="./menu.html">Voir le menu</a></header>
 <main>
 
+<section class="card" id="login" hidden>
+  <h2>Connexion du restaurant</h2>
+  <label>E-mail<input id="lmail" type="email" autocomplete="username"></label>
+  <label>Mot de passe<input id="lpass" type="password" autocomplete="current-password"></label>
+  <div class="row"><button class="pri" id="lin">Se connecter</button><button class="sec" id="lup">Créer mon compte</button></div>
+  <div class="err" id="lerr" hidden></div>
+</section>
+
 <section class="card" id="form">
   <h2>Ajouter un plat</h2>
   <p class="soft">Prenez 4 à 6 photos du plat : de face, des deux côtés, de trois quarts et du dessus. Sans film plastique, tout le plat dans le cadre.</p>
@@ -101,20 +109,35 @@ model-viewer{width:100%;height:340px;border-radius:14px;background:radial-gradie
 
 <section class="card">
   <h2>Réglages</h2>
+  <p class="soft" id="mode"></p>
   <label>Nom du restaurant<input id="rnom" placeholder="Ex. Chez Awa"></label>
-  <label>Jeton Hugging Face (facultatif)<input id="tok" type="password" autocomplete="off" placeholder="hf_…"></label>
-  <p class="soft">Sans jeton, ce téléphone utilise le petit quota gratuit public (environ 1 plat par jour). Avec le jeton du compte du restaurant ou de LGM, il utilise ce compte. Le jeton reste sur ce téléphone.</p>
+  <label>Jeton Hugging Face<input id="tok" type="password" autocomplete="off" placeholder="hf_…"></label>
+  <p class="soft" id="tokstate">Sans jeton, ce téléphone utilise le petit quota gratuit public (environ 1 plat par jour).</p>
   <button class="sec" id="savecfg">Enregistrer les réglages</button>
+  <div id="liens" hidden>
+    <p class="soft">Lien du menu pour les clients (à mettre dans le QR code des tables) :</p>
+    <p><a id="menulink" target="_blank"></a></p>
+    <div class="qr" id="qr" style="background:#fff;padding:10px;border-radius:12px;width:fit-content"></div>
+  </div>
+  <details><summary class="soft">Connexion à la base en ligne (Supabase)</summary>
+    <div style="display:grid;gap:10px;margin-top:10px">
+      <label>Adresse du projet<input id="surl" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
+      <label>Clé publique (anon)<input id="skey" type="password" autocomplete="off" placeholder="eyJ… ou sb_publishable_…"></label>
+      <button class="sec" id="savesupa">Brancher la base</button>
+    </div>
+  </details>
+  <button class="sec" id="logout" hidden>Se déconnecter</button>
 </section>
 
-<p class="soft">Version d'essai : les plats sont gardés sur ce téléphone. L'enregistrement en ligne (Supabase) arrive à l'étape suivante.</p>
+<p class="soft" id="foot"></p>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script type="module" src="model-viewer.min.js"></script>
 <script type="module">
 import { WebIO } from 'https://esm.sh/@gltf-transform/core@4';
 import { ALL_EXTENSIONS } from 'https://esm.sh/@gltf-transform/extensions@4';
-import { store } from './store.js';
+import { store, setSupaConf, getSupaConf } from './store.js';
 
 const SPACE = 'https://trellis-community-trellis.hf.space';
 const API = SPACE + '/gradio_api';
@@ -123,10 +146,33 @@ const $ = id => document.getElementById(id);
 let photos = []; // {blob, url}
 let result = null;
 
-/* ---------- réglages ---------- */
-const cfg = JSON.parse(localStorage.getItem('menu3d_cfg') || '{}');
-$('rnom').value = cfg.nom || ''; $('tok').value = cfg.tok || '';
-$('savecfg').onclick = () => { cfg.nom = $('rnom').value.trim(); cfg.tok = $('tok').value.trim(); localStorage.setItem('menu3d_cfg', JSON.stringify(cfg)); $('savecfg').textContent = 'Réglages enregistrés'; setTimeout(() => $('savecfg').textContent = 'Enregistrer les réglages', 1500); };
+/* ---------- connexion et réglages ---------- */
+const cfg = { tok: '' };
+const cloud = store.mode === 'cloud';
+$('mode').textContent = cloud ? 'Base en ligne branchée : les plats sont enregistrés pour tous les téléphones.' : 'Mode essai : les plats restent sur ce téléphone.';
+$('foot').textContent = cloud ? '' : 'Pour enregistrer les plats en ligne, branchez la base Supabase dans les réglages.';
+const sc = getSupaConf(); $('surl').value = sc.url || '';
+$('savesupa').onclick = () => { setSupaConf($('surl').value, $('skey').value); location.reload(); };
+async function boot() {
+  if (cloud && !(await store.user())) { $('login').hidden = false; $('form').hidden = true; return false; }
+  $('login').hidden = true; $('form').hidden = false; $('logout').hidden = !cloud;
+  const r = await store.restaurant(); $('rnom').value = r?.nom || '';
+  cfg.tok = await store.getToken();
+  $('tokstate').textContent = cfg.tok ? 'Jeton enregistré. Ce portail utilise le quota de ce compte Hugging Face.' : 'Sans jeton, ce téléphone utilise le petit quota gratuit public (environ 1 plat par jour).';
+  if (cloud && r) { const url = new URL('menu.html?r=' + r.id, location.href).href; $('menulink').href = url; $('menulink').textContent = url; $('qr').innerHTML = ''; try { new QRCode($('qr'), { text: url, width: 150, height: 150 }); } catch {} $('liens').hidden = false; }
+  drawList(); return true;
+}
+async function auth(fn) { $('lerr').hidden = true; try { const ok = await fn(); if (ok === false) { $('lerr').textContent = 'Compte créé. Ouvrez l\'e-mail de confirmation, puis revenez vous connecter.'; $('lerr').hidden = false; return; } await boot(); } catch (e) { $('lerr').textContent = e.message; $('lerr').hidden = false; } }
+$('lin').onclick = () => auth(() => store.signIn($('lmail').value.trim(), $('lpass').value));
+$('lup').onclick = () => auth(() => store.signUp($('lmail').value.trim(), $('lpass').value));
+$('logout').onclick = async () => { await store.signOut(); location.reload(); };
+$('savecfg').onclick = async () => {
+  try {
+    await store.saveRestaurant({ nom: $('rnom').value.trim() || 'Mon restaurant' });
+    const t = $('tok').value.trim(); if (t) { await store.setToken(t); cfg.tok = t; $('tok').value = ''; }
+    $('savecfg').textContent = 'Réglages enregistrés'; setTimeout(() => $('savecfg').textContent = 'Enregistrer les réglages', 1500); await boot();
+  } catch (e) { $('savecfg').textContent = 'Erreur : ' + e.message; }
+};
 
 /* ---------- photos ---------- */
 async function shrink(file, max = 1024) {
@@ -254,7 +300,7 @@ $('go').onclick = async () => {
     step('gen', 'ok');
     step('fin', 'on'); const blob = await finish(glbUrl, cm); step('fin', 'ok');
     step('save', 'on');
-    result = { id: 'p' + Date.now(), nom: $('nom').value.trim(), prix: $('prix').value.trim(), categorie: cat, taille: cm, description: $('desc').value.trim(), statut: 'a_valider', cree: new Date().toISOString() };
+    result = { id: store.mode === 'local' ? 'p' + Date.now() : undefined, nom: $('nom').value.trim(), prix: $('prix').value.trim(), categorie: cat, taille: cm, description: $('desc').value.trim(), statut: 'a_valider', cree: new Date().toISOString() };
     await store.save(result, blob, photos[0].blob);
     step('save', 'ok');
     const url = URL.createObjectURL(blob);
@@ -269,16 +315,16 @@ $('refaire').onclick = () => { $('work').hidden = true; $('form').hidden = false
 
 /* ---------- liste ---------- */
 async function drawList() {
-  const items = await store.list(); $('list').innerHTML = ''; $('empty').hidden = items.length > 0;
+  let items = []; try { items = await store.list(); } catch (e) { $('empty').textContent = 'Impossible de lire les plats : ' + e.message; } $('list').innerHTML = ''; $('empty').hidden = items.length > 0;
   for (const d of items) {
     const el = document.createElement('div'); el.className = 'dish';
-    const img = d.photo ? URL.createObjectURL(d.photo) : '';
+    const img = d.photoUrl || '';
     el.innerHTML = `<img alt="" src="${img}"><div><strong></strong><div class="soft"></div></div><span class="tag ${d.statut === 'pret' ? 'pret' : ''}">${d.statut === 'pret' ? 'Sur le menu' : 'À valider'}</span>`;
     el.querySelector('strong').textContent = d.nom; el.querySelector('.soft').textContent = `${d.categorie}${d.prix ? ' · ' + d.prix + ' FCFA' : ''} · ${d.taille} cm`;
     $('list').append(el);
   }
 }
-drawList();
+boot();
 </script>
 </body>
 </html>
