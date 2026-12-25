@@ -148,8 +148,8 @@ function drawThumbs() {
   checkReady();
 }
 function checkReady() { $('go').disabled = !(photos.length >= 1 && $('nom').value.trim()); }
-$('cam').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
-$('gal').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+$('cam').onchange = e => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); };
+$('gal').onchange = e => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); };
 $('nom').oninput = checkReady;
 
 /* ---------- étapes ---------- */
