@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Menu 3D : voir le plat sur votre table</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff7ef,#16110d);--card:light-dark(#fff,#221a14);--ink:light-dark(#1c140e,#f6ede4);--soft:light-dark(#6b5a4c,#c9b8a8);--line:light-dark(#efdccb,#3a2c22);--acc:#e8590c;--acc2:light-dark(#fde3cf,#4a2a14)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif}
+header{background:var(--acc);color:#fff;padding:16px}
+h1{margin:0;font-size:clamp(24px,6vw,34px);line-height:1.05}
+main{max-width:520px;margin:auto;padding:16px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;overflow:hidden}
+model-viewer{width:100%;height:min(60vh,420px);background:radial-gradient(circle at 50% 60%,var(--acc2),transparent 70%)}
+.ar{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--acc);color:#fff;border:0;border-radius:99px;padding:14px 22px;font:inherit;font-weight:700;font-size:17px;box-shadow:0 6px 20px #0004}
+.info{padding:14px 16px 16px;display:grid;gap:6px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+h2{margin:0;font-size:22px}
+.price{font-weight:700;color:var(--acc)}
+p{margin:0}.soft{color:var(--soft);font-size:14px}
+.msg{background:var(--acc2);border-radius:14px;padding:12px 14px}
+.qr{background:#fff;padding:12px;border-radius:14px;width:fit-content;margin:auto}
+[hidden]{display:none!important}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}.chips button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:8px 14px;white-space:nowrap}.chips button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+</style>
+</head>
+<body>
+<header><h1 id="rnom">Menu</h1><div>Menu en 3D · <a href="./portail.html" style="color:#fff">portail du restaurant</a></div></header>
+<main>
+  <div class="chips" id="chips"></div>
+  <div id="plats" style="display:grid;gap:14px"></div>
+  <p class="msg" id="vide" hidden>Aucun plat validé sur ce téléphone. Ajoutez-en un dans le portail du restaurant.</p>
+  <p class="msg" id="noar" hidden>Sur cet appareil, la vue sur la table ne s'ouvre pas. Ouvrez cette page sur un téléphone, dans Safari (iPhone) ou Chrome (Android).</p>
+  <p class="soft">Version d'essai : ce menu montre les plats créés et validés sur ce téléphone.</p>
+</main>
+<script type="module" src="model-viewer.min.js"></script>
+<script type="module">
+import { store } from './store.js';
+const $=id=>document.getElementById(id);
+const cfg=JSON.parse(localStorage.getItem('menu3d_cfg')||'{}'); if(cfg.nom){$('rnom').textContent=cfg.nom;document.title=cfg.nom+' : menu en 3D'}
+const mobile=/iPhone|iPad|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
+const help='Glissez le doigt pour tourner le plat. Touchez « Voir sur ma table », visez la table : le plat se pose à sa taille réelle.';
+const all=(await store.list()).filter(d=>d.statut==='pret');
+$('vide').hidden=all.length>0;
+const cats=['Tout',...new Set(all.map(d=>d.categorie))]; let cur='Tout';
+function draw(){
+  $('chips').innerHTML='';
+  if(cats.length>2) cats.forEach(c=>{const b=document.createElement('button');b.textContent=c;b.className=c===cur?'on':'';b.onclick=()=>{cur=c;draw()};$('chips').append(b)});
+  $('plats').innerHTML='';
+  for(const d of all.filter(d=>cur==='Tout'||d.categorie===cur)){
+    const card=document.createElement('div'); card.className='card';
+    card.innerHTML=`<div style="position:relative"><model-viewer camera-controls auto-rotate rotation-per-second="20deg" shadow-intensity="1" exposure="1.05" ar ar-modes="webxr scene-viewer quick-look" ar-scale="fixed" ar-placement="floor" min-camera-orbit="auto 0deg auto" max-camera-orbit="auto 180deg auto" touch-action="pan-y"><button slot="ar-button" class="ar">Voir sur ma table</button></model-viewer></div><div class="info"><div class="row"><h2></h2><span class="price"></span></div><p class="d"></p><p class="soft"></p></div>`;
+    const mv=card.querySelector('model-viewer'); mv.src=URL.createObjectURL(d.glb); mv.alt=d.nom+' en 3D';
+    card.querySelector('h2').textContent=d.nom; card.querySelector('.price').textContent=d.prix?d.prix+' FCFA':'';
+    card.querySelector('.d').textContent=d.description||''; card.querySelector('.soft').textContent=help;
+    mv.addEventListener('load',()=>{if(mobile&&!mv.canActivateAR)$('noar').hidden=false});
+    $('plats').append(card);
+  }
+}
+draw();
+</script>
+</body>
+</html>
