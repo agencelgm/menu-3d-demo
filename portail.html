@@ -159,7 +159,7 @@ async function boot() {
   const r = await store.restaurant(); $('rnom').value = r?.nom || '';
   cfg.tok = await store.getToken();
   $('tokstate').textContent = cfg.tok ? 'Jeton enregistré. Ce portail utilise le quota de ce compte Hugging Face.' : 'Sans jeton, ce téléphone utilise le petit quota gratuit public (environ 1 plat par jour).';
-  if (cloud && r) { const url = new URL('menu.html?r=' + r.id, location.href).href; $('menulink').href = url; $('menulink').textContent = url; $('qr').innerHTML = ''; try { new QRCode($('qr'), { text: url, width: 150, height: 150 }); } catch {} $('liens').hidden = false; }
+  if (cloud && r) { const c = getSupaConf(); const ref = (c.url.match(/^https:\/\/([a-z0-9]+)\.supabase\.co$/) || [])[1]; const url = new URL('menu.html?r=' + r.id, location.href).href + (ref && !c.fromConfig ? '#s=' + ref + '&k=' + encodeURIComponent(c.key) : ''); $('menulink').href = url; $('menulink').textContent = url.split('#')[0]; $('qr').innerHTML = ''; try { new QRCode($('qr'), { text: url, width: 150, height: 150 }); } catch {} $('liens').hidden = false; }
   drawList(); return true;
 }
 async function auth(fn) { $('lerr').hidden = true; try { const ok = await fn(); if (ok === false) { $('lerr').textContent = 'Compte créé. Ouvrez l\'e-mail de confirmation, puis revenez vous connecter.'; $('lerr').hidden = false; return; } await boot(); } catch (e) { $('lerr').textContent = e.message; $('lerr').hidden = false; } }

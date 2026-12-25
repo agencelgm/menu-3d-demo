@@ -5,8 +5,11 @@ import { SUPABASE } from './config.js';
 
 const LS = 'menu3d_supa';
 function supaConf() {
+  // Le lien du menu (QR code) porte l'adresse et la clé publique après le # (jamais envoyé aux serveurs).
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('s') && h.get('k')) return { url: 'https://' + h.get('s') + '.supabase.co', key: h.get('k') };
   const o = JSON.parse(localStorage.getItem(LS) || '{}');
-  return { url: (o.url || SUPABASE.url || '').replace(/\/+$/, ''), key: o.key || SUPABASE.key || '' };
+  return { url: (o.url || SUPABASE.url || '').replace(/\/+$/, ''), key: o.key || SUPABASE.key || '', fromConfig: !o.url && !!SUPABASE.url };
 }
 export function setSupaConf(url, key) { localStorage.setItem(LS, JSON.stringify({ url: url.trim(), key: key.trim() })); }
 export function getSupaConf() { return supaConf(); }
