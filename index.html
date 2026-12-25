@@ -31,13 +31,13 @@ p{margin:0}.soft{color:var(--soft);font-size:14px}
 <main>
   <div class="card">
     <div style="position:relative">
-      <model-viewer id="mv" src="plat-test.glb" alt="Demi-avocat en 3D" camera-controls auto-rotate rotation-per-second="20deg" shadow-intensity="1" exposure="1.05" ar ar-modes="webxr scene-viewer quick-look" ar-scale="fixed" ar-placement="floor" touch-action="pan-y">
+      <model-viewer id="mv" src="plat-test.glb" alt="Demi-avocat en 3D" camera-controls auto-rotate rotation-per-second="20deg" shadow-intensity="1" exposure="1.05" ar ar-modes="webxr scene-viewer quick-look" ar-scale="fixed" ar-placement="floor" min-camera-orbit="auto 0deg auto" max-camera-orbit="auto 180deg auto" touch-action="pan-y">
         <button slot="ar-button" class="ar">Voir sur ma table</button>
       </model-viewer>
     </div>
     <div class="info">
       <div class="row"><h2>Demi-avocat (plat test)</h2><span class="price">1 500 FCFA</span></div>
-      <p class="soft">Touchez « Voir sur ma table », visez la table avec la caméra : le plat se pose à sa taille réelle. Vous pouvez tourner autour.</p>
+      <p class="soft">Faites glisser le doigt pour tourner le plat dans tous les sens, y compris par-dessus. Touchez « Voir sur ma table », visez la table : le plat se pose à sa taille réelle et reste à sa place pendant que vous tournez autour. Pour le déplacer, faites-le glisser du doigt ; pour le tourner, utilisez deux doigts.</p>
     </div>
   </div>
   <p class="msg" id="noar" hidden>Sur cet appareil, la vue sur la table ne s'ouvre pas. Ouvrez cette page sur un téléphone, dans Safari (iPhone) ou Chrome (Android).</p>
